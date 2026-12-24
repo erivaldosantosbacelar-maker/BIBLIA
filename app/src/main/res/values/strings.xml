@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Bíblia Original</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_books">Livros</string>
+    <string name="nav_search">Busca</string>
+    <string name="nav_bookmarks">Salvos</string>
+    <string name="testament_old">Antigo Testamento</string>
+    <string name="testament_new">Novo Testamento</string>
+    <string name="testament_old_short">AT</string>
+    <string name="testament_new_short">NT</string>
+    <string name="label_hebrew_translit">Hebraico Transliterado</string>
+    <string name="label_greek_translit">Grego Transliterado</string>
+    <string name="label_portuguese_br">Português (Brasil)</string>
+    <string name="mode_interlinear">Interlinear</string>
+    <string name="mode_parallel">Paralelo</string>
+    <string name="mode_translit_pt">Translit. + PT</string>
+</resources>
