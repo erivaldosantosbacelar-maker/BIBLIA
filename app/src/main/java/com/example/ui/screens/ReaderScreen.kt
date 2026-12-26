@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,18 +39,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -82,15 +92,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.PhoneticPronunciationEngine
 import com.example.data.local.ReaderSettings
 import com.example.data.local.VerseMarkerEntity
 import com.example.data.model.BibleCatalog
 import com.example.data.model.DisplayMode
+import com.example.data.model.GreekPronunciationStyle
+import com.example.data.model.HebrewPronunciationStyle
 import com.example.data.model.HighlightColor
 import com.example.data.model.InterlinearWord
 import com.example.data.model.Passage
+import com.example.data.model.PronunciationTextMode
 import com.example.data.model.Testament
 import com.example.data.model.Verse
+import com.example.data.model.VoiceEngineMode
+import com.example.data.remote.AudioPlaybackState
+import com.example.data.remote.AudioStatus
+import com.example.data.remote.LexiconEntryPtBr
+import com.example.data.remote.VerseAnalysisFocus
+import com.example.ui.VerseAnalysisUiState
+import com.example.ui.components.AudioMiniPlayerBar
+import com.example.ui.components.PhoneticGuideText
 import com.example.ui.components.TestamentBadge
 import com.example.ui.components.highlightColorValue
 import com.example.ui.components.testamentAccentColor
@@ -112,17 +134,37 @@ fun ReaderScreen(
     curatedChapters: Set<Int> = emptySet(),
     settings: ReaderSettings,
     markers: Map<String, VerseMarkerEntity>,
+    audioState: AudioPlaybackState = AudioPlaybackState(),
     onBack: () -> Unit,
     onOpenPassage: (String) -> Unit,
     onOpenAlphabetGuide: (Testament) -> Unit,
-    onFetchStrongDefinition: (suspend (String) -> String?)? = null,
+    onOpenCulturalContext: (Testament) -> Unit = {},
+    onFetchLexiconPtBr: (suspend (InterlinearWord, Testament) -> Result<LexiconEntryPtBr>)? = null,
     onToggleBookmark: (String) -> Unit,
     onSetHighlight: (String, HighlightColor) -> Unit,
     onThemeChange: (ReaderThemeMode) -> Unit,
     onDisplayModeChange: (DisplayMode) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onShowOriginalChange: (Boolean) -> Unit,
-    onShowNotesChange: (Boolean) -> Unit
+    onShowNotesChange: (Boolean) -> Unit,
+    onHebrewPronunciationChange: (HebrewPronunciationStyle) -> Unit = {},
+    onGreekPronunciationChange: (GreekPronunciationStyle) -> Unit = {},
+    onPronunciationTextModeChange: (PronunciationTextMode) -> Unit = {},
+    onVoiceEngineModeChange: (VoiceEngineMode) -> Unit = {},
+    onSpeechRateChange: (Float) -> Unit = {},
+    onSpeakVerseOriginal: (Passage, Verse) -> Unit = { _, _ -> },
+    onSpeakVersePortuguese: (Passage, Verse) -> Unit = { _, _ -> },
+    onSpeakWord: (InterlinearWord, Boolean) -> Unit = { _, _ -> },
+    onCycleSpeechRate: () -> Unit = {},
+    onRetryAudio: () -> Unit = {},
+    onStopAudio: () -> Unit = {},
+    verseAnalysisFocus: VerseAnalysisFocus = VerseAnalysisFocus.EXEGESIS,
+    verseAnalysisState: VerseAnalysisUiState = VerseAnalysisUiState.Idle,
+    onAnalyzeVerse: (Passage, Verse, VerseAnalysisFocus) -> Unit = { _, _, _ -> },
+    onClearVerseAnalysis: () -> Unit = {},
+    chapterCulturalState: VerseAnalysisUiState = VerseAnalysisUiState.Idle,
+    onAnalyzeChapterCulture: (Passage, Boolean) -> Unit = { _, _ -> },
+    onClearChapterCulture: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -130,6 +172,8 @@ fun ReaderScreen(
     val listState = rememberLazyListState()
 
     var selectedWord by remember { mutableStateOf<InterlinearWord?>(null) }
+    var analyzingVerse by remember { mutableStateOf<Verse?>(null) }
+    var showChapterCultureSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showChapterPicker by remember { mutableStateOf(false) }
 
@@ -215,6 +259,18 @@ fun ReaderScreen(
                 },
                 actions = {
                     IconButton(
+                        onClick = {
+                            showChapterCultureSheet = true
+                            onAnalyzeChapterCulture(passage, false)
+                        },
+                        modifier = Modifier.testTag("reader_cultural_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBalance,
+                            contentDescription = "Contexto cultural do capítulo"
+                        )
+                    }
+                    IconButton(
                         onClick = { onOpenAlphabetGuide(passage.testament) },
                         modifier = Modifier.testTag("reader_alphabet_button")
                     ) {
@@ -236,51 +292,59 @@ fun ReaderScreen(
             )
         },
         bottomBar = {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                tonalElevation = 2.dp,
-                shadowElevation = 4.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AudioMiniPlayerBar(
+                    audioState = audioState,
+                    onCycleSpeed = onCycleSpeechRate,
+                    onRetry = onRetryAudio,
+                    onStop = onStopAudio
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 2.dp,
+                    shadowElevation = 4.dp
                 ) {
-                    TextButton(
-                        onClick = { previousPassageId?.let(onOpenPassage) },
-                        enabled = previousPassageId != null,
-                        modifier = Modifier.testTag("prev_passage_button")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Anterior")
-                    }
+                        TextButton(
+                            onClick = { previousPassageId?.let(onOpenPassage) },
+                            enabled = previousPassageId != null,
+                            modifier = Modifier.testTag("prev_passage_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Anterior")
+                        }
 
-                    Text(
-                        text = passage.referenceLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    TextButton(
-                        onClick = { nextPassageId?.let(onOpenPassage) },
-                        enabled = nextPassageId != null,
-                        modifier = Modifier.testTag("next_passage_button")
-                    ) {
-                        Text("Próximo")
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                        Text(
+                            text = passage.referenceLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        TextButton(
+                            onClick = { nextPassageId?.let(onOpenPassage) },
+                            enabled = nextPassageId != null,
+                            modifier = Modifier.testTag("next_passage_button")
+                        ) {
+                            Text("Próximo")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -304,7 +368,11 @@ fun ReaderScreen(
                     PassageHeaderCard(
                         passage = passage,
                         displayMode = settings.displayMode,
-                        onDisplayModeChange = onDisplayModeChange
+                        onDisplayModeChange = onDisplayModeChange,
+                        onOpenChapterCulture = {
+                            showChapterCultureSheet = true
+                            onAnalyzeChapterCulture(passage, false)
+                        }
                     )
                 }
 
@@ -316,17 +384,33 @@ fun ReaderScreen(
                         passage = passage,
                         verse = verse,
                         settings = settings,
+                        audioState = audioState,
                         isBookmarked = isBookmarked,
                         highlight = highlight,
                         isFocused = verse.id == focusVerseId,
                         onWordClick = { selectedWord = it },
+                        onSpeakOriginal = { onSpeakVerseOriginal(passage, verse) },
+                        onSpeakPortuguese = { onSpeakVersePortuguese(passage, verse) },
+                        onAnalyzeWithAi = {
+                            analyzingVerse = verse
+                            onAnalyzeVerse(passage, verse, verseAnalysisFocus)
+                        },
                         onToggleBookmark = { onToggleBookmark(verse.id) },
                         onSetHighlight = { color -> onSetHighlight(verse.id, color) },
                         onCopyVerse = {
+                            val phonetic = PhoneticPronunciationEngine.pronounce(
+                                originalText = verse.originalText,
+                                testament = passage.testament,
+                                hebrewStyle = settings.hebrewPronunciation,
+                                greekStyle = settings.greekPronunciation
+                            )
                             val text = buildString {
                                 append("${passage.bookNamePt} ${passage.chapter}:${verse.number}\n")
                                 if (settings.showOriginalScript) {
                                     append("${verse.originalText}\n")
+                                }
+                                if (phonetic.isNotBlank()) {
+                                    append("Pronúncia PT-BR: $phonetic\n")
                                 }
                                 append("${verse.transliteration}\n")
                                 append(verse.ptBrText)
@@ -350,11 +434,60 @@ fun ReaderScreen(
         LexiconBottomSheet(
             word = word,
             testament = passage.testament,
-            onFetchStrongDefinition = onFetchStrongDefinition,
+            settings = settings,
+            audioState = audioState,
+            onSpeakWord = onSpeakWord,
+            onFetchLexiconPtBr = onFetchLexiconPtBr,
             onDismiss = { selectedWord = null },
             onCopied = {
                 scope.launch {
                     snackbarHostState.showSnackbar("Análise lexical copiada")
+                }
+            }
+        )
+    }
+
+    analyzingVerse?.let { targetVerse ->
+        VerseAiAnalysisSheet(
+            passage = passage,
+            verse = targetVerse,
+            selectedFocus = verseAnalysisFocus,
+            analysisState = verseAnalysisState,
+            onSelectFocus = { focus ->
+                onAnalyzeVerse(passage, targetVerse, focus)
+            },
+            onRetry = {
+                onAnalyzeVerse(passage, targetVerse, verseAnalysisFocus)
+            },
+            onDismiss = {
+                analyzingVerse = null
+                onClearVerseAnalysis()
+            },
+            onCopied = {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Análise com IA copiada")
+                }
+            }
+        )
+    }
+
+    if (showChapterCultureSheet) {
+        ChapterCulturalContextSheet(
+            passage = passage,
+            state = chapterCulturalState,
+            onRetry = { onAnalyzeChapterCulture(passage, true) },
+            onOpenFullGuide = {
+                showChapterCultureSheet = false
+                onClearChapterCulture()
+                onOpenCulturalContext(passage.testament)
+            },
+            onDismiss = {
+                showChapterCultureSheet = false
+                onClearChapterCulture()
+            },
+            onCopied = {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Contexto cultural copiado")
                 }
             }
         )
@@ -385,6 +518,11 @@ fun ReaderScreen(
             onFontScaleChange = onFontScaleChange,
             onShowOriginalChange = onShowOriginalChange,
             onShowNotesChange = onShowNotesChange,
+            onHebrewPronunciationChange = onHebrewPronunciationChange,
+            onGreekPronunciationChange = onGreekPronunciationChange,
+            onPronunciationTextModeChange = onPronunciationTextModeChange,
+            onVoiceEngineModeChange = onVoiceEngineModeChange,
+            onSpeechRateChange = onSpeechRateChange,
             onDismiss = { showSettingsSheet = false }
         )
     }
@@ -394,13 +532,14 @@ fun ReaderScreen(
 private fun PassageHeaderCard(
     passage: Passage,
     displayMode: DisplayMode,
-    onDisplayModeChange: (DisplayMode) -> Unit
+    onDisplayModeChange: (DisplayMode) -> Unit,
+    onOpenChapterCulture: () -> Unit
 ) {
     val accent = testamentAccentColor(passage.testament)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 4.dp)
+            .padding(top = 2.dp, bottom = 2.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -414,21 +553,67 @@ private fun PassageHeaderCard(
             )
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             text = passage.title,
-            style = MaterialTheme.typography.headlineLarge,
+            style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = passage.subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        // Compact Testament-specific cultural context pill (48dp touch target)
+        Surface(
+            onClick = onOpenChapterCulture,
+            color = testamentContainerColor(passage.testament).copy(alpha = 0.65f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("reader_cultural_banner")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AccountBalance,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (passage.testament == Testament.OLD) {
+                        "Contexto Cultural · Cultura Judaica (AT)"
+                    } else {
+                        "Contexto Cultural · Judaica, Grega e Romana (NT)"
+                    },
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = testamentOnContainerColor(passage.testament),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Abrir contexto cultural",
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -451,7 +636,7 @@ private fun PassageHeaderCard(
         }
 
         if (displayMode == DisplayMode.INTERLINEAR) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (passage.testament == Testament.OLD) {
                     "Leitura hebraica da direita para a esquerda (←). Toque em uma palavra para ver o léxico."
@@ -471,10 +656,14 @@ private fun VerseStudyCard(
     passage: Passage,
     verse: Verse,
     settings: ReaderSettings,
+    audioState: AudioPlaybackState,
     isBookmarked: Boolean,
     highlight: HighlightColor,
     isFocused: Boolean,
     onWordClick: (InterlinearWord) -> Unit,
+    onSpeakOriginal: () -> Unit,
+    onSpeakPortuguese: () -> Unit,
+    onAnalyzeWithAi: () -> Unit,
     onToggleBookmark: () -> Unit,
     onSetHighlight: (HighlightColor) -> Unit,
     onCopyVerse: () -> Unit
@@ -485,6 +674,37 @@ private fun VerseStudyCard(
     val cardBackground = highlightTint?.copy(alpha = 0.11f) ?: MaterialTheme.colorScheme.surface
     var showNote by remember(settings.showStudyNotes) { mutableStateOf(settings.showStudyNotes) }
     val scale = settings.fontScale
+
+    val phoneticPt = remember(
+        verse.originalText,
+        passage.testament,
+        settings.hebrewPronunciation,
+        settings.greekPronunciation
+    ) {
+        PhoneticPronunciationEngine.pronounce(
+            originalText = verse.originalText,
+            testament = passage.testament,
+            hebrewStyle = settings.hebrewPronunciation,
+            greekStyle = settings.greekPronunciation
+        )
+    }
+    val traditionLabel = if (passage.testament == Testament.OLD) {
+        settings.hebrewPronunciation.label
+    } else {
+        settings.greekPronunciation.label
+    }
+    val showPhoneticBlock = phoneticPt.isNotBlank() &&
+        settings.pronunciationTextMode != PronunciationTextMode.TRANSLIT_ONLY
+    val showTranslitLine = settings.pronunciationTextMode != PronunciationTextMode.PHONETIC_PT_ONLY ||
+        phoneticPt.isBlank()
+
+    val origTargetId = "verse:${verse.id}:orig"
+    val ptTargetId = "verse:${verse.id}:pt"
+    val isOrigLoading = audioState.targetId == origTargetId && audioState.status == AudioStatus.LOADING
+    val isOrigPlaying = audioState.targetId == origTargetId && audioState.status == AudioStatus.PLAYING
+    val isPtLoading = audioState.targetId == ptTargetId && audioState.status == AudioStatus.LOADING
+    val isPtPlaying = audioState.targetId == ptTargetId && audioState.status == AudioStatus.PLAYING
+    val origLangShort = if (passage.testament == Testament.OLD) "Hebraico" else "Grego"
 
     Surface(
         modifier = Modifier
@@ -560,6 +780,17 @@ private fun VerseStudyCard(
                         }
 
                         IconButton(
+                            onClick = onAnalyzeWithAi,
+                            modifier = Modifier.testTag("ai_verse_${verse.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = "Analisar versículo com IA",
+                                tint = accent,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        IconButton(
                             onClick = onCopyVerse,
                             modifier = Modifier.testTag("copy_verse_${verse.id}")
                         ) {
@@ -601,7 +832,7 @@ private fun VerseStudyCard(
                                     InterlinearWordChip(
                                         word = word,
                                         testament = passage.testament,
-                                        showOriginal = settings.showOriginalScript,
+                                        settings = settings,
                                         fontScale = scale,
                                         onClick = { onWordClick(word) }
                                     )
@@ -635,25 +866,72 @@ private fun VerseStudyCard(
                             Spacer(modifier = Modifier.height(8.dp))
                         }
 
-                        Text(
-                            text = verse.transliteration,
-                            fontFamily = GreekScriptFamily,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = (15.5f * scale).sp,
-                            lineHeight = (22f * scale).sp,
-                            color = accent
-                        )
+                        if (showTranslitLine && verse.transliteration.isNotBlank()) {
+                            Text(
+                                text = verse.transliteration,
+                                fontFamily = GreekScriptFamily,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = (15.5f * scale).sp,
+                                lineHeight = (22f * scale).sp,
+                                color = accent
+                            )
+                        }
                     }
 
                     DisplayMode.TRANSLIT_PT -> {
-                        Text(
-                            text = verse.transliteration,
-                            fontFamily = GreekScriptFamily,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = (16f * scale).sp,
-                            lineHeight = (23f * scale).sp,
-                            color = accent
-                        )
+                        if (showTranslitLine && verse.transliteration.isNotBlank()) {
+                            Text(
+                                text = verse.transliteration,
+                                fontFamily = GreekScriptFamily,
+                                fontStyle = FontStyle.Italic,
+                                fontSize = (16f * scale).sp,
+                                lineHeight = (23f * scale).sp,
+                                color = accent
+                            )
+                        }
+                    }
+                }
+
+                if (showPhoneticBlock) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(0.5.dp, accent.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("verse_phonetic_${verse.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.RecordVoiceOver,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "PRONÚNCIA PT-BR · ${traditionLabel.uppercase()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.4.sp
+                                    ),
+                                    color = accent
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            PhoneticGuideText(
+                                phoneticText = phoneticPt,
+                                accentColor = accent,
+                                fontSize = (14.5f * scale).sp,
+                                lineHeight = (21.5f * scale).sp
+                            )
+                        }
                     }
                 }
 
@@ -674,6 +952,126 @@ private fun VerseStudyCard(
                     lineHeight = (26.5f * scale).sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+
+                // Voice playback row: Original (Hebrew/Greek) + PT-BR
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isOrigPlaying) {
+                        FilledTonalButton(
+                            onClick = onSpeakOriginal,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = testamentContainerColor(passage.testament),
+                                contentColor = testamentOnContainerColor(passage.testament)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("listen_orig_${verse.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Stop,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Parar $origLangShort",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onSpeakOriginal,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("listen_orig_${verse.id}")
+                        ) {
+                            if (isOrigLoading) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.VolumeUp,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Ouvir $origLangShort",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+
+                    if (isPtPlaying) {
+                        FilledTonalButton(
+                            onClick = onSpeakPortuguese,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("listen_pt_${verse.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Stop,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Parar PT-BR",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = onSpeakPortuguese,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("listen_pt_${verse.id}")
+                        ) {
+                            if (isPtLoading) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Outlined.VolumeUp,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Ouvir PT-BR",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
+                }
 
                 if (verse.studyNote.isNotBlank()) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -728,11 +1126,35 @@ private fun VerseStudyCard(
 private fun InterlinearWordChip(
     word: InterlinearWord,
     testament: Testament,
-    showOriginal: Boolean,
+    settings: ReaderSettings,
     fontScale: Float,
     onClick: () -> Unit
 ) {
     val accent = testamentAccentColor(testament)
+    val wordPhonetic = remember(
+        word.original,
+        testament,
+        settings.hebrewPronunciation,
+        settings.greekPronunciation,
+        settings.pronunciationTextMode
+    ) {
+        if (settings.pronunciationTextMode == PronunciationTextMode.PHONETIC_PT_ONLY) {
+            PhoneticPronunciationEngine.pronounce(
+                originalText = word.original,
+                testament = testament,
+                hebrewStyle = settings.hebrewPronunciation,
+                greekStyle = settings.greekPronunciation
+            )
+        } else {
+            ""
+        }
+    }
+    val subLine = if (settings.pronunciationTextMode == PronunciationTextMode.PHONETIC_PT_ONLY && wordPhonetic.isNotBlank()) {
+        wordPhonetic
+    } else {
+        word.transliteration
+    }
+
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -747,7 +1169,7 @@ private fun InterlinearWordChip(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (showOriginal) {
+                if (settings.showOriginalScript) {
                     Text(
                         text = word.original,
                         fontFamily = if (testament == Testament.OLD) {
@@ -762,9 +1184,13 @@ private fun InterlinearWordChip(
                     Spacer(modifier = Modifier.height(1.dp))
                 }
                 Text(
-                    text = word.transliteration,
+                    text = subLine,
                     fontFamily = GreekScriptFamily,
-                    fontStyle = FontStyle.Italic,
+                    fontStyle = if (settings.pronunciationTextMode == PronunciationTextMode.PHONETIC_PT_ONLY) {
+                        FontStyle.Normal
+                    } else {
+                        FontStyle.Italic
+                    },
                     fontSize = (12.5f * fontScale).sp,
                     color = accent,
                     textAlign = TextAlign.Center

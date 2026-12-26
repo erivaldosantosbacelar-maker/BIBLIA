@@ -22,7 +22,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -47,10 +52,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.data.local.PhoneticPronunciationEngine
+import com.example.data.local.ReaderSettings
 import com.example.data.model.AlphabetEntry
 import com.example.data.model.Testament
+import com.example.data.remote.AudioPlaybackState
+import com.example.data.remote.AudioStatus
+import com.example.ui.components.AudioMiniPlayerBar
+import com.example.ui.components.PhoneticGuideText
 import com.example.ui.components.testamentAccentColor
 import com.example.ui.components.testamentContainerColor
 import com.example.ui.components.testamentOnContainerColor
@@ -63,6 +72,12 @@ fun AlphabetGuideScreen(
     initialTestament: Testament,
     hebrewAlphabet: List<AlphabetEntry>,
     greekAlphabet: List<AlphabetEntry>,
+    settings: ReaderSettings = ReaderSettings(),
+    audioState: AudioPlaybackState = AudioPlaybackState(),
+    onSpeakEntry: (AlphabetEntry, Testament) -> Unit = { _, _ -> },
+    onCycleSpeechRate: () -> Unit = {},
+    onRetryAudio: () -> Unit = {},
+    onStopAudio: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var selectedTab by remember(initialTestament) {
@@ -94,16 +109,25 @@ fun AlphabetGuideScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Guia de Alfabetos",
+                            text = "Guia de Alfabetos e Voz",
                             style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "Transliteração e pronúncia em português",
+                            text = "Pronúncia em texto PT-BR e áudio de cada letra",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+            )
+        },
+        bottomBar = {
+            AudioMiniPlayerBar(
+                audioState = audioState,
+                onCycleSpeed = onCycleSpeechRate,
+                onRetry = onRetryAudio,
+                onStop = onStopAudio,
+                modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
             )
         }
     ) { innerPadding ->
@@ -135,8 +159,7 @@ fun AlphabetGuideScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 680.dp)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
+                    .widthIn(max = 680.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -148,9 +171,9 @@ fun AlphabetGuideScreen(
                     ) {
                         Text(
                             text = if (selectedTab == 0) {
-                                "O hebraico é lido da direita para a esquerda (←). As vogais tradicionais (niqqud) são pequenos pontos e traços colocados abaixo ou acima das consoantes."
+                                "O hebraico é lido da direita para a esquerda (←). Toque no botão de áudio em qualquer letra para ouvir a pronúncia da palavra bíblica de exemplo."
                             } else {
-                                "O grego koinê é lido da esquerda para a direita (→). As vogais longas 'η' e 'ω' são transliteradas como 'ē' e 'ō' para distinguir dos sons breves 'ε' e 'ο'."
+                                "O grego koinê é lido da esquerda para a direita (→). Toque no botão de áudio em qualquer letra para ouvir a pronúncia conforme a tradição selecionada."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             lineHeight = 19.sp,
@@ -161,11 +184,31 @@ fun AlphabetGuideScreen(
                 }
 
                 items(items = entries, key = { "${currentTestament.shortLabel}_${it.name}" }) { entry ->
+                    val targetId = "letter:${currentTestament.shortLabel}:${entry.name}"
+                    val isLoading = audioState.targetId == targetId && audioState.status == AudioStatus.LOADING
+                    val isPlaying = audioState.targetId == targetId && audioState.status == AudioStatus.PLAYING
+                    val examplePhonetic = remember(
+                        entry.exampleOriginal,
+                        currentTestament,
+                        settings.hebrewPronunciation,
+                        settings.greekPronunciation
+                    ) {
+                        PhoneticPronunciationEngine.pronounce(
+                            originalText = entry.exampleOriginal,
+                            testament = currentTestament,
+                            hebrewStyle = settings.hebrewPronunciation,
+                            greekStyle = settings.greekPronunciation
+                        )
+                    }
+
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                        border = BorderStroke(
+                            width = if (isPlaying) 1.5.dp else 0.75.dp,
+                            color = if (isPlaying) accent else MaterialTheme.colorScheme.outlineVariant
+                        )
                     ) {
                         Row(
                             modifier = Modifier
@@ -176,7 +219,7 @@ fun AlphabetGuideScreen(
                             Surface(
                                 color = testamentContainerColor(currentTestament),
                                 shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.size(60.dp)
+                                modifier = Modifier.size(58.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
@@ -196,7 +239,7 @@ fun AlphabetGuideScreen(
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(14.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -250,18 +293,59 @@ fun AlphabetGuideScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
-                                    Text(
-                                        text = "(${entry.exampleTranslit})",
-                                        fontFamily = GreekScriptFamily,
-                                        fontStyle = FontStyle.Italic,
-                                        fontSize = 12.5.sp,
-                                        color = accent
-                                    )
+                                    if (examplePhonetic.isNotBlank()) {
+                                        PhoneticGuideText(
+                                            phoneticText = examplePhonetic,
+                                            accentColor = accent,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "(${entry.exampleTranslit})",
+                                            fontFamily = GreekScriptFamily,
+                                            fontStyle = FontStyle.Italic,
+                                            fontSize = 12.5.sp,
+                                            color = accent
+                                        )
+                                    }
                                     Text(
                                         text = "· ${entry.exampleMeaning}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onSpeakEntry(entry, currentTestament) },
+                                modifier = Modifier.testTag("alphabet_listen_${entry.name}")
+                            ) {
+                                when {
+                                    isLoading -> {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = accent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    isPlaying -> {
+                                        Icon(
+                                            imageVector = Icons.Filled.Stop,
+                                            contentDescription = "Parar pronúncia de ${entry.name}",
+                                            tint = accent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+
+                                    else -> {
+                                        Icon(
+                                            imageVector = Icons.Outlined.VolumeUp,
+                                            contentDescription = "Ouvir pronúncia de ${entry.name}",
+                                            tint = accent,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

@@ -131,7 +131,9 @@ fun ChapterPickerSheet(
                 columns = GridCells.Adaptive(minSize = 54.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 380.dp),
+                    .weight(1f, fill = false)
+                    .heightIn(max = 420.dp)
+                    .testTag("chapter_picker_grid"),
                 contentPadding = PaddingValues(vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)

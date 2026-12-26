@@ -31,6 +31,10 @@ class FullBibleStore(private val context: Context) {
     @Volatile
     private var database: SQLiteDatabase? = null
 
+    @Volatile
+    var lastError: String? = null
+        private set
+
     suspend fun ensureReady(): Boolean = mutex.withLock {
         if (database?.isOpen == true) return true
         return withContext(Dispatchers.IO) {
@@ -40,18 +44,33 @@ class FullBibleStore(private val context: Context) {
                 if (!dbFile.exists() || dbFile.length() < 1_000_000L || currentVersion != expectedVersion) {
                     val tempFile = File(context.filesDir, "$DB_FILE_NAME.tmp")
                     if (tempFile.exists()) tempFile.delete()
-                    context.assets.open(ASSET_FILE_NAME).use { assetStream ->
-                        GZIPInputStream(assetStream, 65536).use { gz ->
+
+                    // Android AAPT2 strips the ".gz" extension from assets/bible_full.db.gz
+                    // and may either keep gzipped bytes or auto-decompress the stream.
+                    val rawStream = openBibleAssetStream()
+                    rawStream.use { assetStream ->
+                        val buffered = java.io.BufferedInputStream(assetStream, 65536)
+                        buffered.mark(2)
+                        val b0 = buffered.read()
+                        val b1 = buffered.read()
+                        buffered.reset()
+                        val isGzip = (b0 == 0x1F && b1 == 0x8B)
+                        val source = if (isGzip) GZIPInputStream(buffered, 65536) else buffered
+                        source.use { input ->
                             FileOutputStream(tempFile).use { out ->
                                 val buffer = ByteArray(65536)
                                 while (true) {
-                                    val read = gz.read(buffer)
+                                    val read = input.read(buffer)
                                     if (read <= 0) break
                                     out.write(buffer, 0, read)
                                 }
                                 out.flush()
                             }
                         }
+                    }
+
+                    if (!tempFile.exists() || tempFile.length() < 1_000_000L) {
+                        throw IllegalStateException("Extracted Bible database is incomplete (${tempFile.length()} bytes)")
                     }
                     if (dbFile.exists()) dbFile.delete()
                     if (!tempFile.renameTo(dbFile)) {
@@ -65,11 +84,27 @@ class FullBibleStore(private val context: Context) {
                     null,
                     SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
                 )
+                lastError = null
                 true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                lastError = "${e::class.java.simpleName}: ${e.message}"
+                android.util.Log.e("FullBibleStore", "Failed to initialize Bible DB", e)
                 false
             }
         }
+    }
+
+    private fun openBibleAssetStream(): java.io.InputStream {
+        val candidates = listOf(ASSET_FILE_NAME, ASSET_STRIPPED_NAME)
+        var lastException: Exception? = null
+        for (name in candidates) {
+            try {
+                return context.assets.open(name)
+            } catch (e: Exception) {
+                lastException = e
+            }
+        }
+        throw lastException ?: java.io.FileNotFoundException("Bible asset not found ($candidates)")
     }
 
     suspend fun loadChapter(
@@ -345,9 +380,10 @@ class FullBibleStore(private val context: Context) {
 
     companion object {
         private const val ASSET_FILE_NAME = "bible_full.db.gz"
+        private const val ASSET_STRIPPED_NAME = "bible_full.db"
         private const val DB_FILE_NAME = "bible_full.db"
         private const val VERSION_FILE_NAME = "bible_full.ver"
-        private const val DB_VERSION = "v1_66b_1189c"
+        private const val DB_VERSION = "v2_66b_1189c"
 
         fun fullVerseId(bookOrder: Int, chapter: Int, verseNumber: Int): String =
             "full_${bookOrder}_${chapter}_${verseNumber}"

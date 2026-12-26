@@ -46,7 +46,7 @@ object ScriptTransliterator {
                             "Grego Koinê · Tischendorf 8ª Ed."
                         },
                         rootMeaning = if (strongNum != null) {
-                            "Toque em \"Consultar léxico online\" para ver a definição completa de $code (BDB/Thayer)."
+                            "Definição completa de $code (BDB/Thayer) em Português (BR)."
                         } else {
                             "Termo original extraído do manuscrito-base."
                         }

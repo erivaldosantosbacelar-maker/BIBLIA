@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MenuBook
@@ -53,9 +55,11 @@ import androidx.compose.ui.Alignment
 import com.example.data.model.BibleCatalog
 import com.example.data.model.Passage
 import com.example.data.model.Testament
+import com.example.ui.screens.AiStudyScreen
 import com.example.ui.screens.AlphabetGuideScreen
 import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.BooksScreen
+import com.example.ui.screens.CulturalContextScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ReaderSettingsSheet
@@ -66,9 +70,11 @@ private object Routes {
     const val HOME = "home"
     const val BOOKS = "books"
     const val SEARCH = "search"
+    const val AI_STUDY = "ai_study"
     const val BOOKMARKS = "bookmarks"
     const val READER = "reader/{passageId}?verseId={verseId}"
     const val ALPHABET = "alphabet/{testament}"
+    const val CULTURAL_CONTEXT = "cultural_context/{testament}"
 
     fun reader(passageId: String, verseId: String? = null): String =
         if (verseId != null) {
@@ -78,6 +84,7 @@ private object Routes {
         }
 
     fun alphabet(testament: Testament): String = "alphabet/${testament.name}"
+    fun culturalContext(testament: Testament): String = "cultural_context/${testament.name}"
 }
 
 private data class TopDestination(
@@ -92,6 +99,7 @@ private val topDestinations = listOf(
     TopDestination(Routes.HOME, "Início", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     TopDestination(Routes.BOOKS, "Livros", Icons.Filled.MenuBook, Icons.Outlined.MenuBook, "nav_books"),
     TopDestination(Routes.SEARCH, "Busca", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
+    TopDestination(Routes.AI_STUDY, "Estudo IA", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_study"),
     TopDestination(Routes.BOOKMARKS, "Salvos", Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, "nav_bookmarks")
 )
 
@@ -107,6 +115,11 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
     val totalVersesCount by vm.totalVersesCount.collectAsStateWithLifecycle()
     val bookmarksFilter by vm.bookmarksFilter.collectAsStateWithLifecycle()
     val bookmarkedEntries by vm.bookmarkedEntries.collectAsStateWithLifecycle()
+    val verseAnalysisState by vm.verseAnalysisState.collectAsStateWithLifecycle()
+    val verseAnalysisFocus by vm.verseAnalysisFocus.collectAsStateWithLifecycle()
+    val chapterCulturalState by vm.chapterCulturalState.collectAsStateWithLifecycle()
+    val aiChatState by vm.aiChatState.collectAsStateWithLifecycle()
+    val audioState by vm.audioState.collectAsStateWithLifecycle()
 
     var showHomeSettings by remember { mutableStateOf(false) }
 
@@ -245,6 +258,12 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     onOpenAlphabetGuide = { testament ->
                                         navController.navigate(Routes.alphabet(testament))
                                     },
+                                    onOpenCulturalContext = { testament ->
+                                        navController.navigate(Routes.culturalContext(testament))
+                                    },
+                                    onOpenAiStudy = {
+                                        navigateTopLevel(Routes.AI_STUDY)
+                                    },
                                     onOpenThemeSettings = { showHomeSettings = true }
                                 )
                             }
@@ -270,6 +289,15 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     isSearching = isSearching,
                                     onQueryChange = vm::updateSearchQuery,
                                     onOpenVerse = openPassage
+                                )
+                            }
+
+                            composable(Routes.AI_STUDY) {
+                                AiStudyScreen(
+                                    chatState = aiChatState,
+                                    onSendMessage = vm::sendAiChatMessage,
+                                    onRetry = vm::retryLastAiChatMessage,
+                                    onClearChat = vm::clearAiChat
                                 )
                             }
 
@@ -302,14 +330,16 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                 var isLoadingChapter by remember(passageId) {
                                     mutableStateOf(true)
                                 }
+                                var retryTrigger by remember(passageId) {
+                                    mutableStateOf(0)
+                                }
 
-                                LaunchedEffect(passageId) {
+                                LaunchedEffect(passageId, retryTrigger) {
+                                    isLoadingChapter = true
                                     vm.markPassageOpened(passageId)
                                     val full = vm.loadFullChapter(passageId)
                                     if (full != null) {
                                         loadedPassage = full
-                                    } else if (loadedPassage == null) {
-                                        loadedPassage = vm.allPassages.first()
                                     }
                                     isLoadingChapter = false
                                 }
@@ -322,8 +352,32 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     ) {
                                         CircularProgressIndicator()
                                     }
+                                } else if (passage == null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(24.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        androidx.compose.foundation.layout.Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Text(
+                                                text = "Não foi possível carregar este capítulo.",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onBackground
+                                            )
+                                            androidx.compose.material3.Button(
+                                                onClick = { retryTrigger++ },
+                                                modifier = Modifier.testTag("reader_retry_chapter_button")
+                                            ) {
+                                                Text("Tentar novamente")
+                                            }
+                                        }
+                                    }
                                 } else {
-                                    val activePassage = passage ?: vm.allPassages.first()
+                                    val activePassage = passage
                                     val (prevId, nextId) = vm.getAdjacentPassageIds(activePassage.id)
                                     ReaderScreen(
                                         passage = activePassage,
@@ -333,8 +387,13 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                         curatedChapters = vm.curatedChaptersByBook[activePassage.bookOrder].orEmpty(),
                                         settings = settings,
                                         markers = markers,
-                                        onBack = { navController.popBackStack() },
+                                        audioState = audioState,
+                                        onBack = {
+                                            vm.stopAudio()
+                                            navController.popBackStack()
+                                        },
                                         onOpenPassage = { targetId ->
+                                            vm.stopAudio()
                                             vm.markPassageOpened(targetId)
                                             navController.navigate(Routes.reader(targetId)) {
                                                 popUpTo(Routes.READER) { inclusive = true }
@@ -343,14 +402,37 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                         onOpenAlphabetGuide = { testament ->
                                             navController.navigate(Routes.alphabet(testament))
                                         },
-                                        onFetchStrongDefinition = vm::fetchStrongDefinition,
+                                        onOpenCulturalContext = { testament ->
+                                            navController.navigate(Routes.culturalContext(testament))
+                                        },
+                                        onFetchLexiconPtBr = vm::fetchLexiconEntryPtBr,
                                         onToggleBookmark = vm::toggleBookmark,
                                         onSetHighlight = vm::setHighlight,
                                         onThemeChange = vm::setThemeMode,
                                         onDisplayModeChange = vm::setDisplayMode,
                                         onFontScaleChange = vm::setFontScale,
                                         onShowOriginalChange = vm::setShowOriginalScript,
-                                        onShowNotesChange = vm::setShowStudyNotes
+                                        onShowNotesChange = vm::setShowStudyNotes,
+                                        onHebrewPronunciationChange = vm::setHebrewPronunciation,
+                                        onGreekPronunciationChange = vm::setGreekPronunciation,
+                                        onPronunciationTextModeChange = vm::setPronunciationTextMode,
+                                        onVoiceEngineModeChange = vm::setVoiceEngineMode,
+                                        onSpeechRateChange = vm::setSpeechRate,
+                                        onSpeakVerseOriginal = vm::speakVerseOriginal,
+                                        onSpeakVersePortuguese = vm::speakVersePortuguese,
+                                        onSpeakWord = { word, slow ->
+                                            vm.speakWord(word, activePassage.testament, slow)
+                                        },
+                                        onCycleSpeechRate = vm::cycleSpeechRate,
+                                        onRetryAudio = vm::retryLastAudio,
+                                        onStopAudio = vm::stopAudio,
+                                        verseAnalysisFocus = verseAnalysisFocus,
+                                        verseAnalysisState = verseAnalysisState,
+                                        onAnalyzeVerse = vm::analyzeVerse,
+                                        onClearVerseAnalysis = vm::clearVerseAnalysis,
+                                        chapterCulturalState = chapterCulturalState,
+                                        onAnalyzeChapterCulture = vm::analyzeChapterCulturalContext,
+                                        onClearChapterCulture = vm::clearChapterCulturalContext
                                     )
                                 }
                             }
@@ -368,6 +450,35 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     initialTestament = initial,
                                     hebrewAlphabet = vm.hebrewAlphabet,
                                     greekAlphabet = vm.greekAlphabet,
+                                    settings = settings,
+                                    audioState = audioState,
+                                    onSpeakEntry = vm::speakAlphabetEntry,
+                                    onCycleSpeechRate = vm::cycleSpeechRate,
+                                    onRetryAudio = vm::retryLastAudio,
+                                    onStopAudio = vm::stopAudio,
+                                    onBack = {
+                                        vm.stopAudio()
+                                        navController.popBackStack()
+                                    }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.CULTURAL_CONTEXT,
+                                arguments = listOf(
+                                    navArgument("testament") { type = NavType.StringType }
+                                )
+                            ) { entry ->
+                                val testamentName = entry.arguments?.getString("testament")
+                                val initial = Testament.entries.firstOrNull { it.name == testamentName }
+                                    ?: Testament.OLD
+                                CulturalContextScreen(
+                                    initialTestament = initial,
+                                    onOpenPassage = { targetId -> openPassage(targetId, null) },
+                                    onAskAiAboutTopic = { prompt ->
+                                        vm.sendAiChatMessage(prompt)
+                                        navigateTopLevel(Routes.AI_STUDY)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -385,6 +496,11 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                 onFontScaleChange = vm::setFontScale,
                 onShowOriginalChange = vm::setShowOriginalScript,
                 onShowNotesChange = vm::setShowStudyNotes,
+                onHebrewPronunciationChange = vm::setHebrewPronunciation,
+                onGreekPronunciationChange = vm::setGreekPronunciation,
+                onPronunciationTextModeChange = vm::setPronunciationTextMode,
+                onVoiceEngineModeChange = vm::setVoiceEngineMode,
+                onSpeechRateChange = vm::setSpeechRate,
                 onDismiss = { showHomeSettings = false }
             )
         }

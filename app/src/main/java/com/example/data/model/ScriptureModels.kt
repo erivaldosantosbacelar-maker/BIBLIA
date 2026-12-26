@@ -23,6 +23,28 @@ enum class DisplayMode(val label: String, val subtitle: String) {
     TRANSLIT_PT("Translit. + PT", "Pronúncia e tradução")
 }
 
+enum class HebrewPronunciationStyle(val label: String, val subtitle: String) {
+    SEPHARDIC_MODERN("Moderno / Sefardita", "Padrão israelense e acadêmico atual"),
+    TIBERIAN_CLASSICAL("Tiberiano Clássico", "Vogais e consoantes massoréticas clássicas")
+}
+
+enum class GreekPronunciationStyle(val label: String, val subtitle: String) {
+    ERASMIAN("Koinê Erasmiano", "Padrão clássico de seminários bíblicos"),
+    HISTORICAL_KOINE("Koinê Histórico", "Pronúncia restaurada do século I (β=v, αι=é, ει=i)")
+}
+
+enum class PronunciationTextMode(val label: String, val subtitle: String) {
+    BOTH("Translit. + Guia PT-BR", "Transliteração acadêmica e sílabas em português"),
+    PHONETIC_PT_ONLY("Só Guia PT-BR", "Apenas pronúncia silábica em português"),
+    TRANSLIT_ONLY("Só Transliteração", "Apenas transliteração acadêmica tradicional")
+}
+
+enum class VoiceEngineMode(val label: String, val subtitle: String) {
+    HYBRID("Híbrido (Gemini + Offline)", "Voz natural com IA e fallback offline automático"),
+    GEMINI_ONLY("Somente Gemini", "Voz natural de alta fidelidade via IA"),
+    OFFLINE_ONLY("Somente Offline", "Voz nativa do aparelho sem usar internet")
+}
+
 enum class HighlightColor(val key: String, val label: String) {
     NONE("none", "Sem destaque"),
     GOLD("gold", "Ouro"),

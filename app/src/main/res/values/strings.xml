@@ -14,4 +14,13 @@
     <string name="mode_interlinear">Interlinear</string>
     <string name="mode_parallel">Paralelo</string>
     <string name="mode_translit_pt">Translit. + PT</string>
+    <string name="nav_ai_study">Estudo IA</string>
+    <string name="ai_study_title">Estudo com IA</string>
+    <string name="ai_study_subtitle">Exegese no Hebraico e Grego, contexto histórico-cultural e busca temática</string>
+    <string name="ai_study_input_placeholder">Pergunte sobre um versículo, palavra ou tema…</string>
+    <string name="ai_study_send">Enviar pergunta</string>
+    <string name="ai_study_clear">Nova conversa</string>
+    <string name="ai_study_retry">Tentar novamente</string>
+    <string name="ai_verse_analysis_action">Analisar versículo com IA</string>
+    <string name="ai_verse_analysis_title">Análise com IA</string>
 </resources>

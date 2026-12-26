@@ -3,13 +3,17 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -28,10 +32,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ReaderSettings
 import com.example.data.model.DisplayMode
+import com.example.data.model.GreekPronunciationStyle
+import com.example.data.model.HebrewPronunciationStyle
+import com.example.data.model.PronunciationTextMode
+import com.example.data.model.VoiceEngineMode
 import com.example.ui.theme.ReaderThemeMode
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReaderSettingsSheet(
     settings: ReaderSettings,
@@ -40,6 +48,11 @@ fun ReaderSettingsSheet(
     onFontScaleChange: (Float) -> Unit,
     onShowOriginalChange: (Boolean) -> Unit,
     onShowNotesChange: (Boolean) -> Unit,
+    onHebrewPronunciationChange: (HebrewPronunciationStyle) -> Unit = {},
+    onGreekPronunciationChange: (GreekPronunciationStyle) -> Unit = {},
+    onPronunciationTextModeChange: (PronunciationTextMode) -> Unit = {},
+    onVoiceEngineModeChange: (VoiceEngineMode) -> Unit = {},
+    onSpeechRateChange: (Float) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -53,18 +66,19 @@ fun ReaderSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp)
         ) {
             Text(
-                text = "Aparência e Leitura",
+                text = "Aparência, Pronúncia e Voz",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Personalize o modo de estudo, tema do papel e tipografia.",
+                text = "Personalize o modo de estudo, tradição fonética e motor de áudio.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -156,7 +170,7 @@ fun ReaderSettingsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -183,7 +197,131 @@ fun ReaderSettingsSheet(
             )
 
             HorizontalDivider(
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier.padding(vertical = 10.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
+            // Pronunciation & Audio Section
+            Text(
+                text = "Pronúncia e Áudio de Voz",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Tradição do Hebraico (AT)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HebrewPronunciationStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = settings.hebrewPronunciation == style,
+                        onClick = { onHebrewPronunciationChange(style) },
+                        label = { Text(style.label) },
+                        modifier = Modifier.testTag("hebrew_style_${style.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Tradição do Grego (NT)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GreekPronunciationStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = settings.greekPronunciation == style,
+                        onClick = { onGreekPronunciationChange(style) },
+                        label = { Text(style.label) },
+                        modifier = Modifier.testTag("greek_style_${style.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Pronúncia em Texto",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PronunciationTextMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.pronunciationTextMode == mode,
+                        onClick = { onPronunciationTextModeChange(mode) },
+                        label = { Text(mode.label) },
+                        modifier = Modifier.testTag("pronunciation_text_mode_${mode.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Motor de Voz",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VoiceEngineMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.voiceEngineMode == mode,
+                        onClick = { onVoiceEngineModeChange(mode) },
+                        label = { Text(mode.label) },
+                        modifier = Modifier.testTag("voice_engine_${mode.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Velocidade da Voz",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0.75f to "0,75x (Lento)", 1.0f to "1,0x (Normal)", 1.25f to "1,25x").forEach { (rate, label) ->
+                    val selected = kotlin.math.abs(settings.speechRate - rate) < 0.08f
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSpeechRateChange(rate) },
+                        label = { Text(label, maxLines = 1) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("speech_rate_${(rate * 100).roundToInt()}")
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 10.dp),
                 color = MaterialTheme.colorScheme.outlineVariant
             )
 

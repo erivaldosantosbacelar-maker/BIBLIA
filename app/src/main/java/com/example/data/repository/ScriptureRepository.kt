@@ -269,6 +269,15 @@ class ScriptureRepository(
     suspend fun setShowOriginalScript(show: Boolean) = preferences.setShowOriginalScript(show)
     suspend fun setShowStudyNotes(show: Boolean) = preferences.setShowStudyNotes(show)
     suspend fun setLastPassageId(passageId: String) = preferences.setLastPassageId(passageId)
+    suspend fun setHebrewPronunciation(style: com.example.data.model.HebrewPronunciationStyle) =
+        preferences.setHebrewPronunciation(style)
+    suspend fun setGreekPronunciation(style: com.example.data.model.GreekPronunciationStyle) =
+        preferences.setGreekPronunciation(style)
+    suspend fun setPronunciationTextMode(mode: com.example.data.model.PronunciationTextMode) =
+        preferences.setPronunciationTextMode(mode)
+    suspend fun setVoiceEngineMode(mode: com.example.data.model.VoiceEngineMode) =
+        preferences.setVoiceEngineMode(mode)
+    suspend fun setSpeechRate(rate: Float) = preferences.setSpeechRate(rate)
 
     private fun normalize(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(), Normalizer.Form.NFD)
